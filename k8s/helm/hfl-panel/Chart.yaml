@@ -1,0 +1,29 @@
+apiVersion: v2
+name: hfl-panel
+description: HFL Panel - Unified Infrastructure Management Platform
+type: application
+version: 1.0.0
+appVersion: "1.0.0"
+keywords:
+  - infrastructure
+  - hypervisor
+  - game-server
+  - monitoring
+  - firewall
+  - billing
+maintainers:
+  - name: KolyanCat128
+    url: https://github.com/KolyanCat128
+dependencies:
+  - name: postgresql
+    version: "15.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: postgresql.enabled
+  - name: redis
+    version: "19.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: redis.enabled
+  - name: rabbitmq
+    version: "14.x.x"
+    repository: https://charts.bitnami.com/bitnami
+    condition: rabbitmq.enabled

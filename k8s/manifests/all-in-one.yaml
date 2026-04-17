@@ -1,0 +1,340 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: hfl-panel
+  labels:
+    app.kubernetes.io/part-of: hfl-panel
+
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: hfl-config
+  namespace: hfl-panel
+data:
+  SPRING_PROFILES_ACTIVE: "production"
+  HFL_PANEL_PORT: "5003"
+  HFL_BACKEND_PORT: "8080"
+  HFL_HYPERVISOR_PORT: "4443"
+  DB_HOST: "postgres"
+  DB_PORT: "5432"
+  DB_NAME: "hfl_panel"
+  REDIS_HOST: "redis"
+  REDIS_PORT: "6379"
+  RABBITMQ_HOST: "rabbitmq"
+  RABBITMQ_PORT: "5672"
+  CLICKHOUSE_HOST: "clickhouse"
+  CLICKHOUSE_PORT: "8123"
+  ELASTICSEARCH_HOST: "elasticsearch"
+  ELASTICSEARCH_PORT: "9200"
+  OLLAMA_URL: "http://ollama:11434"
+
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: hfl-secrets
+  namespace: hfl-panel
+type: Opaque
+stringData:
+  DB_PASSWORD: "changeme"
+  REDIS_PASSWORD: "changeme"
+  RABBITMQ_PASSWORD: "changeme"
+  JWT_SECRET: "changeme-generate-a-real-secret"
+  STRIPE_SECRET_KEY: ""
+  PAYPAL_SECRET: ""
+
+---
+# PostgreSQL
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: hfl-panel
+spec:
+  serviceName: postgres
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16-alpine
+          ports:
+            - containerPort: 5432
+          env:
+            - name: POSTGRES_DB
+              value: hfl_panel
+            - name: POSTGRES_USER
+              value: hfl
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: hfl-secrets
+                  key: DB_PASSWORD
+          volumeMounts:
+            - name: pgdata
+              mountPath: /var/lib/postgresql/data
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 2Gi
+  volumeClaimTemplates:
+    - metadata:
+        name: pgdata
+      spec:
+        accessModes: [ReadWriteOnce]
+        resources:
+          requests:
+            storage: 50Gi
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres
+  namespace: hfl-panel
+spec:
+  selector:
+    app: postgres
+  ports:
+    - port: 5432
+  clusterIP: None
+
+---
+# Redis
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: redis
+  namespace: hfl-panel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: redis
+  template:
+    metadata:
+      labels:
+        app: redis
+    spec:
+      containers:
+        - name: redis
+          image: redis:7-alpine
+          command: ["redis-server", "--requirepass", "$(REDIS_PASSWORD)", "--maxmemory", "512mb", "--maxmemory-policy", "allkeys-lru"]
+          ports:
+            - containerPort: 6379
+          env:
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: hfl-secrets
+                  key: REDIS_PASSWORD
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: 500m, memory: 768Mi }
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: redis
+  namespace: hfl-panel
+spec:
+  selector:
+    app: redis
+  ports:
+    - port: 6379
+
+---
+# RabbitMQ
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rabbitmq
+  namespace: hfl-panel
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: rabbitmq
+  template:
+    metadata:
+      labels:
+        app: rabbitmq
+    spec:
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:3.13-management-alpine
+          ports:
+            - containerPort: 5672
+            - containerPort: 15672
+          env:
+            - name: RABBITMQ_DEFAULT_USER
+              value: hfl
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom:
+                secretKeyRef:
+                  name: hfl-secrets
+                  key: RABBITMQ_PASSWORD
+          resources:
+            requests: { cpu: 100m, memory: 256Mi }
+            limits: { cpu: "1", memory: 1Gi }
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: rabbitmq
+  namespace: hfl-panel
+spec:
+  selector:
+    app: rabbitmq
+  ports:
+    - name: amqp
+      port: 5672
+    - name: management
+      port: 15672
+
+---
+# Java Backend
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hfl-backend
+  namespace: hfl-panel
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: hfl-backend
+  template:
+    metadata:
+      labels:
+        app: hfl-backend
+    spec:
+      containers:
+        - name: backend
+          image: ghcr.io/kolyancat128/hfl-backend:latest
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - configMapRef:
+                name: hfl-config
+            - secretRef:
+                name: hfl-secrets
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 30
+          resources:
+            requests: { cpu: 500m, memory: 1Gi }
+            limits: { cpu: "2", memory: 4Gi }
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hfl-backend
+  namespace: hfl-panel
+spec:
+  selector:
+    app: hfl-backend
+  ports:
+    - port: 8080
+
+---
+# Laravel Panel
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hfl-panel
+  namespace: hfl-panel
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: hfl-panel
+  template:
+    metadata:
+      labels:
+        app: hfl-panel
+    spec:
+      containers:
+        - name: panel
+          image: ghcr.io/kolyancat128/hfl-panel:latest
+          ports:
+            - containerPort: 5003
+          envFrom:
+            - configMapRef:
+                name: hfl-config
+            - secretRef:
+                name: hfl-secrets
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 5003
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            requests: { cpu: 250m, memory: 512Mi }
+            limits: { cpu: "1", memory: 2Gi }
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: hfl-panel
+  namespace: hfl-panel
+spec:
+  selector:
+    app: hfl-panel
+  ports:
+    - port: 5003
+
+---
+# Ingress
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hfl-ingress
+  namespace: hfl-panel
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/websocket-services: hfl-panel
+spec:
+  ingressClassName: nginx
+  rules:
+    - host: hfl.lan
+      http:
+        paths:
+          - path: /api
+            pathType: Prefix
+            backend:
+              service:
+                name: hfl-backend
+                port:
+                  number: 8080
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hfl-panel
+                port:
+                  number: 5003

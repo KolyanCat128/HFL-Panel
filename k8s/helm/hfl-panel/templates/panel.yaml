@@ -1,0 +1,70 @@
+{{- if .Values.panel.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "hfl-panel.fullname" . }}-panel
+  labels:
+    app.kubernetes.io/component: panel
+    {{- include "hfl-panel.labels" . | nindent 4 }}
+spec:
+  replicas: {{ .Values.panel.replicaCount }}
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: panel
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: panel
+    spec:
+      containers:
+        - name: panel
+          image: "{{ .Values.global.imageRegistry }}/{{ .Values.panel.image.repository }}:{{ .Values.panel.image.tag }}"
+          imagePullPolicy: {{ .Values.panel.image.pullPolicy }}
+          ports:
+            - containerPort: {{ .Values.panel.service.port }}
+              protocol: TCP
+          env:
+            - name: APP_URL
+              value: "http://{{ (index .Values.ingress.hosts 0).host }}:{{ .Values.panel.service.port }}"
+            - name: HFL_BACKEND_URL
+              value: "http://{{ include "hfl-panel.fullname" . }}-backend:{{ .Values.backend.service.port }}"
+            - name: DB_HOST
+              value: "{{ .Release.Name }}-postgresql"
+            - name: DB_DATABASE
+              value: {{ .Values.postgresql.auth.database | quote }}
+            - name: DB_USERNAME
+              value: {{ .Values.postgresql.auth.username | quote }}
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "hfl-panel.fullname" . }}-secrets
+                  key: db-password
+            - name: REDIS_HOST
+              value: "{{ .Release.Name }}-redis-master"
+            - name: REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "hfl-panel.fullname" . }}-secrets
+                  key: redis-password
+          readinessProbe:
+            httpGet:
+              path: /
+              port: {{ .Values.panel.service.port }}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+          resources:
+            {{- toYaml .Values.panel.resources | nindent 12 }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "hfl-panel.fullname" . }}-panel
+  labels:
+    app.kubernetes.io/component: panel
+spec:
+  selector:
+    app.kubernetes.io/component: panel
+  ports:
+    - port: {{ .Values.panel.service.port }}
+      targetPort: {{ .Values.panel.service.port }}
+{{- end }}

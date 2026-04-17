@@ -1,0 +1,215 @@
+# HFL Panel Helm Chart Values
+# ────────────────────────────────────────────────────────────
+
+global:
+  imageRegistry: ghcr.io/kolyancat128
+  imagePullSecrets: []
+  storageClass: ""
+
+# ── Backend (Java Spring Boot) ───────────────────────────────
+backend:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: hfl-backend
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 8080
+  resources:
+    requests:
+      cpu: 500m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+  env:
+    SPRING_PROFILES_ACTIVE: production
+    JAVA_OPTS: "-XX:+UseZGC -XX:MaxRAMPercentage=75"
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 70
+
+# ── Panel (Laravel + React) ──────────────────────────────────
+panel:
+  enabled: true
+  replicaCount: 2
+  image:
+    repository: hfl-panel
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 5003
+  resources:
+    requests:
+      cpu: 250m
+      memory: 512Mi
+    limits:
+      cpu: "1"
+      memory: 2Gi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 8
+    targetCPUUtilizationPercentage: 70
+
+# ── Hypervisor Daemon (Go) ───────────────────────────────────
+hypervisor:
+  enabled: false  # Usually DaemonSet on bare-metal nodes
+  image:
+    repository: hfl-hypervisor
+    tag: latest
+    pullPolicy: IfNotPresent
+  service:
+    type: ClusterIP
+    port: 4443
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1Gi
+  hostNetwork: true
+  privileged: true
+
+# ── Ingress ──────────────────────────────────────────────────
+ingress:
+  enabled: true
+  className: nginx
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-body-size: "100m"
+    nginx.ingress.kubernetes.io/websocket-services: hfl-panel
+  hosts:
+    - host: hfl.lan
+      paths:
+        - path: /api
+          pathType: Prefix
+          service: backend
+        - path: /
+          pathType: Prefix
+          service: panel
+  tls: []
+
+# ── PostgreSQL ───────────────────────────────────────────────
+postgresql:
+  enabled: true
+  auth:
+    username: hfl
+    password: changeme
+    database: hfl_panel
+  primary:
+    persistence:
+      size: 50Gi
+    resources:
+      requests:
+        cpu: 250m
+        memory: 512Mi
+      limits:
+        cpu: "2"
+        memory: 4Gi
+
+# ── Redis ────────────────────────────────────────────────────
+redis:
+  enabled: true
+  auth:
+    password: changeme
+  master:
+    persistence:
+      size: 5Gi
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+
+# ── RabbitMQ ─────────────────────────────────────────────────
+rabbitmq:
+  enabled: true
+  auth:
+    username: hfl
+    password: changeme
+  persistence:
+    size: 10Gi
+  resources:
+    requests:
+      cpu: 100m
+      memory: 256Mi
+
+# ── ClickHouse ───────────────────────────────────────────────
+clickhouse:
+  enabled: true
+  image:
+    repository: clickhouse/clickhouse-server
+    tag: "24.3"
+  persistence:
+    size: 100Gi
+  resources:
+    requests:
+      cpu: 250m
+      memory: 1Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+# ── Elasticsearch ────────────────────────────────────────────
+elasticsearch:
+  enabled: true
+  image:
+    repository: elasticsearch
+    tag: "8.13.0"
+  persistence:
+    size: 50Gi
+  env:
+    discovery.type: single-node
+    ES_JAVA_OPTS: "-Xms1g -Xmx1g"
+    xpack.security.enabled: "false"
+  resources:
+    requests:
+      cpu: 500m
+      memory: 2Gi
+    limits:
+      cpu: "2"
+      memory: 4Gi
+
+# ── Prometheus ───────────────────────────────────────────────
+prometheus:
+  enabled: true
+  persistence:
+    size: 20Gi
+
+# ── Grafana ──────────────────────────────────────────────────
+grafana:
+  enabled: true
+  adminPassword: changeme
+  persistence:
+    size: 5Gi
+
+# ── Ollama (Aurora AI) ──────────────────────────────────────
+ollama:
+  enabled: false
+  image:
+    repository: ollama/ollama
+    tag: latest
+  model: llama3
+  gpu:
+    enabled: false
+    count: 1
+  persistence:
+    size: 50Gi
+  resources:
+    requests:
+      cpu: "2"
+      memory: 8Gi
+    limits:
+      cpu: "8"
+      memory: 32Gi
+
+# ── Secrets (override in production) ─────────────────────────
+secrets:
+  jwtSecret: "changeme-generate-a-real-secret"
+  stripeSecretKey: ""
+  paypalSecret: ""

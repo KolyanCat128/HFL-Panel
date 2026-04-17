@@ -1,0 +1,267 @@
+version: '3.9'
+
+services:
+  # ==================== DATABASES ====================
+  postgres:
+    image: postgres:16-alpine
+    container_name: hfl-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: hfl_panel
+      POSTGRES_USER: hfl
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-hfl_secure_pass}
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./scripts/sql/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U hfl -d hfl_panel"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hfl-internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: hfl-redis
+    restart: unless-stopped
+    command: redis-server --requirepass ${REDIS_PASSWORD:-hfl_redis_pass} --maxmemory 512mb --maxmemory-policy allkeys-lru
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "-a", "${REDIS_PASSWORD:-hfl_redis_pass}", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hfl-internal
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: hfl-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: hfl
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-hfl_rmq_pass}
+      RABBITMQ_DEFAULT_VHOST: hfl
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - hfl-internal
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:24.3
+    container_name: hfl-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_DB: hfl_logs
+      CLICKHOUSE_USER: hfl
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:-hfl_ch_pass}
+    ports:
+      - "8123:8123"
+      - "9000:9000"
+    volumes:
+      - clickhouse_data:/var/lib/clickhouse
+      - ./scripts/clickhouse/init.sql:/docker-entrypoint-initdb.d/init.sql
+    healthcheck:
+      test: ["CMD", "clickhouse-client", "--query", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - hfl-internal
+
+  elasticsearch:
+    image: docker.elastic.co/elasticsearch/elasticsearch:8.13.0
+    container_name: hfl-elasticsearch
+    restart: unless-stopped
+    environment:
+      - discovery.type=single-node
+      - xpack.security.enabled=true
+      - ELASTIC_PASSWORD=${ES_PASSWORD:-hfl_es_pass}
+      - "ES_JAVA_OPTS=-Xms1g -Xmx1g"
+    ports:
+      - "9200:9200"
+    volumes:
+      - es_data:/usr/share/elasticsearch/data
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsSL -u elastic:${ES_PASSWORD:-hfl_es_pass} http://localhost:9200/_cluster/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+    networks:
+      - hfl-internal
+
+  # ==================== MONITORING ====================
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    container_name: hfl-prometheus
+    restart: unless-stopped
+    command:
+      - '--config.file=/etc/prometheus/prometheus.yml'
+      - '--storage.tsdb.path=/prometheus'
+      - '--storage.tsdb.retention.time=30d'
+      - '--web.enable-lifecycle'
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./scripts/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus_data:/prometheus
+    networks:
+      - hfl-internal
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    container_name: hfl-grafana
+    restart: unless-stopped
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-hfl_grafana_pass}
+      GF_SERVER_ROOT_URL: http://hfl.lan:3000
+    ports:
+      - "3000:3000"
+    volumes:
+      - grafana_data:/var/lib/grafana
+      - ./scripts/grafana/provisioning:/etc/grafana/provisioning
+    depends_on:
+      - prometheus
+    networks:
+      - hfl-internal
+
+  # ==================== APPLICATION ====================
+  backend:
+    build:
+      context: ./backend-java
+      dockerfile: Dockerfile
+    container_name: hfl-backend
+    restart: unless-stopped
+    environment:
+      SPRING_PROFILES_ACTIVE: docker
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: hfl_panel
+      DB_USER: hfl
+      DB_PASSWORD: ${DB_PASSWORD:-hfl_secure_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-hfl_redis_pass}
+      RABBITMQ_HOST: rabbitmq
+      RABBITMQ_PORT: 5672
+      RABBITMQ_USER: hfl
+      RABBITMQ_PASSWORD: ${RABBITMQ_PASSWORD:-hfl_rmq_pass}
+      CLICKHOUSE_HOST: clickhouse
+      CLICKHOUSE_PORT: 8123
+      ES_HOST: elasticsearch
+      ES_PORT: 9200
+      ES_PASSWORD: ${ES_PASSWORD:-hfl_es_pass}
+      LICENSE_SERVER_HOST: ${LICENSE_SERVER_HOST:-host.docker.internal}
+      LICENSE_SERVER_PORT: 4
+      JWT_SECRET: ${JWT_SECRET:-CHANGE_ME_IN_PRODUCTION}
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - hfl-internal
+
+  panel:
+    build:
+      context: ./laravel-panel
+      dockerfile: Dockerfile
+    container_name: hfl-panel
+    restart: unless-stopped
+    environment:
+      APP_ENV: production
+      APP_KEY: ${APP_KEY:-base64:GENERATE_ME}
+      APP_URL: http://hfl.lan:5003
+      DB_CONNECTION: pgsql
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_DATABASE: hfl_panel
+      DB_USERNAME: hfl
+      DB_PASSWORD: ${DB_PASSWORD:-hfl_secure_pass}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-hfl_redis_pass}
+      BACKEND_API_URL: http://backend:8080
+    ports:
+      - "5003:5003"
+    depends_on:
+      - backend
+      - redis
+    networks:
+      - hfl-internal
+
+  hypervisor:
+    build:
+      context: ./hypervisor-go
+      dockerfile: Dockerfile
+    container_name: hfl-hypervisor
+    restart: unless-stopped
+    privileged: true
+    environment:
+      HFL_API_PORT: 4443
+      HFL_BACKEND_URL: http://backend:8080
+      HFL_NODE_NAME: ${NODE_NAME:-node-1}
+    ports:
+      - "4443:4443"
+    volumes:
+      - /dev/kvm:/dev/kvm
+      - /var/run/libvirt:/var/run/libvirt
+      - hypervisor_data:/var/lib/hfl
+    depends_on:
+      - backend
+    networks:
+      - hfl-internal
+
+  ai-core:
+    build:
+      context: ./ai-core
+      dockerfile: Dockerfile
+    container_name: hfl-aurora
+    restart: unless-stopped
+    environment:
+      OLLAMA_HOST: ${OLLAMA_HOST:-host.docker.internal}
+      OLLAMA_PORT: 11434
+      BACKEND_API_URL: http://backend:8080
+    ports:
+      - "8090:8090"
+    depends_on:
+      - backend
+    networks:
+      - hfl-internal
+
+volumes:
+  postgres_data:
+  redis_data:
+  rabbitmq_data:
+  clickhouse_data:
+  es_data:
+  prometheus_data:
+  grafana_data:
+  hypervisor_data:
+
+networks:
+  hfl-internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.30.0.0/16

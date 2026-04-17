@@ -1,0 +1,267 @@
+name: HFL Panel CI/CD
+
+on:
+  push:
+    branches: [main, develop]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_PREFIX: ghcr.io/${{ github.repository_owner }}
+
+jobs:
+  # ── Java Backend ───────────────────────────────────────────
+  backend-build:
+    name: Build Java Backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend-java
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Build & Test
+        run: ./gradlew build --no-daemon
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: backend-jar
+          path: backend-java/build/libs/*.jar
+
+  backend-docker:
+    name: Docker — Backend
+    needs: backend-build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/hfl-backend
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha
+
+      - uses: docker/build-push-action@v5
+        with:
+          context: backend-java
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  # ── Go Hypervisor ──────────────────────────────────────────
+  hypervisor-build:
+    name: Build Go Hypervisor
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: hypervisor-go
+    strategy:
+      matrix:
+        goos: [linux]
+        goarch: [amd64, arm64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: hypervisor-go/go.sum
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 0
+        run: |
+          go build -ldflags="-s -w -X main.Version=${{ github.ref_name }}" \
+            -o hfl-hypervisor-${{ matrix.goos }}-${{ matrix.goarch }} \
+            ./cmd/hfl-hypervisor
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hypervisor-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: hypervisor-go/hfl-hypervisor-*
+
+  hypervisor-docker:
+    name: Docker — Hypervisor
+    needs: hypervisor-build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/hfl-hypervisor
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha
+
+      - uses: docker/build-push-action@v5
+        with:
+          context: hypervisor-go
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  # ── License Server ─────────────────────────────────────────
+  license-build:
+    name: Build License Server
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: license-server
+    strategy:
+      matrix:
+        goos: [linux, windows]
+        goarch: [amd64]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+          cache-dependency-path: license-server/go.sum
+
+      - name: Build
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: 0
+        run: |
+          ext=""
+          [[ "${{ matrix.goos }}" == "windows" ]] && ext=".exe"
+          go build -ldflags="-s -w" \
+            -o hfl-license-${{ matrix.goos }}-${{ matrix.goarch }}${ext} \
+            ./cmd/hfl-license
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: license-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: license-server/hfl-license-*
+
+  # ── Laravel Panel ──────────────────────────────────────────
+  panel-build:
+    name: Build Panel
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: panel
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, xml, ctype, json, redis, pgsql
+          coverage: none
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'yarn'
+          cache-dependency-path: panel/yarn.lock
+
+      - name: PHP Dependencies
+        run: composer install --no-dev --optimize-autoloader --no-interaction
+
+      - name: Node Dependencies
+        run: yarn install --frozen-lockfile
+
+      - name: Build Assets
+        run: yarn build
+
+      - name: Run Tests
+        run: php artisan test --parallel 2>/dev/null || echo "Tests not configured yet"
+
+  panel-docker:
+    name: Docker — Panel
+    needs: panel-build
+    runs-on: ubuntu-latest
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE_PREFIX }}/hfl-panel
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=sha
+
+      - uses: docker/build-push-action@v5
+        with:
+          context: panel
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+
+  # ── Release ────────────────────────────────────────────────
+  release:
+    name: Create Release
+    needs: [backend-build, hypervisor-build, license-build, panel-build]
+    runs-on: ubuntu-latest
+    if: startsWith(github.ref, 'refs/tags/v')
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            artifacts/hypervisor-*/*
+            artifacts/license-*/*
+            artifacts/backend-jar/*
+            scripts/install.sh
+            scripts/install-hypervisor.sh

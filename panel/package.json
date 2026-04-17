@@ -1,0 +1,53 @@
+{
+    "name": "hfl-panel",
+    "private": true,
+    "scripts": {
+        "dev": "webpack --mode development --watch",
+        "build": "webpack --mode production",
+        "lint": "eslint resources/js --ext .ts,.tsx",
+        "type-check": "tsc --noEmit"
+    },
+    "dependencies": {
+        "@inertiajs/react": "^1.0.0",
+        "axios": "^1.7.0",
+        "d3": "^7.9.0",
+        "echarts": "^5.5.0",
+        "echarts-for-react": "^3.0.2",
+        "maplibre-gl": "^4.1.0",
+        "react": "^19.0.0",
+        "react-dom": "^19.0.0",
+        "react-flow-renderer": "^10.3.17",
+        "react-i18next": "^14.0.0",
+        "i18next": "^23.8.0",
+        "socket.io-client": "^4.7.0",
+        "xterm": "^5.3.0",
+        "xterm-addon-fit": "^0.8.0",
+        "xterm-addon-search": "^0.13.0",
+        "xterm-addon-web-links": "^0.9.0",
+        "zustand": "^4.5.0",
+        "@tanstack/react-form": "^0.19.0",
+        "ziggy-js": "^2.0.0",
+        "clsx": "^2.1.0"
+    },
+    "devDependencies": {
+        "@types/d3": "^7.4.0",
+        "@types/react": "^19.0.0",
+        "@types/react-dom": "^19.0.0",
+        "@typescript-eslint/eslint-plugin": "^7.0.0",
+        "@typescript-eslint/parser": "^7.0.0",
+        "autoprefixer": "^10.4.0",
+        "css-loader": "^6.10.0",
+        "eslint": "^8.57.0",
+        "eslint-plugin-react": "^7.34.0",
+        "eslint-plugin-react-hooks": "^4.6.0",
+        "mini-css-extract-plugin": "^2.8.0",
+        "postcss": "^8.4.0",
+        "postcss-loader": "^8.1.0",
+        "style-loader": "^3.3.0",
+        "tailwindcss": "^4.0.0",
+        "ts-loader": "^9.5.0",
+        "typescript": "^5.4.0",
+        "webpack": "^5.90.0",
+        "webpack-cli": "^5.1.0"
+    }
+}

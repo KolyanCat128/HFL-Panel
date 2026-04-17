@@ -1,0 +1,63 @@
+# Environment
+.env
+.env.local
+.env.production
+
+# Java
+backend-java/target/
+backend-java/.gradle/
+backend-java/build/
+*.class
+*.jar
+*.war
+
+# Go
+hypervisor-go/bin/
+hypervisor-go/vendor/
+
+# Laravel/PHP
+laravel-panel/vendor/
+laravel-panel/node_modules/
+laravel-panel/public/hot
+laravel-panel/public/storage
+laravel-panel/storage/*.key
+laravel-panel/storage/logs/
+laravel-panel/.phpunit.result.cache
+
+# Node
+node_modules/
+*.tgz
+.yarn-integrity
+
+# IDE
+.idea/
+.vscode/settings.json
+*.swp
+*.swo
+*~
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Build
+dist/
+build/
+*.iso
+*.msi
+*.deb
+
+# Docker
+docker-compose.override.yml
+
+# License server (NEVER commit)
+licenseserver/keys/
+licenseserver/*.key
+licenseserver/*.pem
+
+# Logs
+*.log
+logs/
+
+# Data
+data/

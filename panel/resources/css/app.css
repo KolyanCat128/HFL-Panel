@@ -1,0 +1,86 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap');
+
+:root {
+    --hfl-green: #39FF14;
+    --hfl-green-dim: #2bcc10;
+    --hfl-dark: #0a0a0a;
+    --hfl-dark-2: #111111;
+    --hfl-dark-3: #1a1a1a;
+    --hfl-dark-4: #222222;
+    --hfl-border: #333333;
+}
+
+body {
+    @apply bg-hfl-dark text-hfl-text font-sans;
+    -webkit-font-smoothing: antialiased;
+}
+
+::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+}
+::-webkit-scrollbar-track {
+    @apply bg-hfl-dark-2;
+}
+::-webkit-scrollbar-thumb {
+    @apply bg-hfl-border rounded;
+}
+::-webkit-scrollbar-thumb:hover {
+    @apply bg-hfl-text-dim;
+}
+
+::selection {
+    background: rgba(57, 255, 20, 0.3);
+    color: white;
+}
+
+.hfl-glow-text {
+    text-shadow: 0 0 10px rgba(57, 255, 20, 0.5);
+}
+
+.hfl-card {
+    @apply bg-hfl-dark-3 border border-hfl-border rounded-lg p-4;
+}
+
+.hfl-btn {
+    @apply px-4 py-2 rounded font-medium transition-all duration-200 cursor-pointer;
+}
+
+.hfl-btn-primary {
+    @apply hfl-btn bg-hfl-green text-black hover:bg-hfl-green-dim;
+}
+
+.hfl-btn-secondary {
+    @apply hfl-btn bg-hfl-dark-4 text-hfl-text border border-hfl-border hover:border-hfl-green;
+}
+
+.hfl-btn-danger {
+    @apply hfl-btn bg-red-900/50 text-hfl-red border border-red-800 hover:bg-red-900;
+}
+
+.hfl-input {
+    @apply w-full bg-hfl-dark-2 border border-hfl-border rounded px-3 py-2 text-hfl-text
+           focus:border-hfl-green focus:outline-none focus:ring-1 focus:ring-hfl-green/50
+           placeholder:text-hfl-text-dim;
+}
+
+.hfl-select {
+    @apply hfl-input appearance-none cursor-pointer;
+}
+
+.hfl-table {
+    @apply w-full border-collapse;
+}
+.hfl-table th {
+    @apply text-left px-4 py-3 text-hfl-text-dim text-sm font-medium border-b border-hfl-border bg-hfl-dark-2;
+}
+.hfl-table td {
+    @apply px-4 py-3 border-b border-hfl-border/50;
+}
+.hfl-table tr:hover td {
+    @apply bg-hfl-dark-4;
+}
